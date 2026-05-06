@@ -1,0 +1,93 @@
+        }
+    });
+
+    window.login = () => signInWithPopup(auth, provider);
+    window.logout = () => signOut(auth).then(() => location.reload());
+
+    window.saveProfile = async () => {
+        if(!currentUser) return;
+        await setDoc(doc(db, "users", currentUser.uid), {
+            bio: document.getElementById('u-bio').value,
+            dept: document.getElementById('u-dept').value
+        }, { merge: true });
+        alert("Profile Updated!");
+    };
+
+    window.addPost = async () => {
+        const t = document.getElementById('postTitle').value;
+        const c = document.getElementById('postContent').value;
+        if(!t || !c || !currentUser) return;
+        await addDoc(collection(db, "posts"), {
+            title: t, content: c, uid: currentUser.uid, 
+            userName: currentUser.displayName, userImg: currentUser.photoURL,
+            time: Date.now(), likes: 0, replies: []
+        });
+        document.getElementById('postTitle').value = "";
+        document.getElementById('postContent').value = "";
+    };
+
+    window.sendReply = async (id) => {
+        if(!currentUser) { alert("Please login to reply!"); return; }
+        const val = document.getElementById(`re-${id}`).value;
+        if(!val) return;
+        await updateDoc(doc(db, "posts", id), {
+            replies: arrayUnion({ user: currentUser.displayName, text: val })
+        });
+        document.getElementById(`re-${id}`).value = "";
+    };
+
+    window.deletePost = (id) => { if(confirm("Permanently delete this post?")) deleteDoc(doc(db, "posts", id)); };
+    window.like = (id) => {
+        if(!currentUser) { alert("Login to like posts!"); return; }
+        updateDoc(doc(db, "posts", id), { likes: increment(1) });
+    };
+
+    // REAL-TIME FEED LISTENER
+    onSnapshot(query(collection(db, "posts"), orderBy("time", "desc")), (snap) => {
+        const box = document.getElementById('posts');
+        box.innerHTML = "";
+        snap.forEach(doc => {
+            const d = doc.data();
+            const isOwner = currentUser && d.uid === currentUser.uid;
+            const postEl = document.createElement('div');
+            postEl.className = 'post';
+            
+            // Only show reply input if user is logged in
+            const replyInputHtml = currentUser ? `
+                <div style="display:flex; gap:8px; margin-top:15px;">
+                    <input id="re-${doc.id}" class="input-box" style="margin:0; font-size:0.8rem;" placeholder="Write a reply...">
+                    <button onclick="sendReply('${doc.id}')" class="btn-primary" style="width:auto; padding:0 15px;"><i class="fas fa-paper-plane"></i></button>
+                </div>
+            ` : `<p style="font-size:0.75rem; color:var(--text-dim); margin-top:15px; text-align:center;">Login to reply to this post</p>`;
+
+            postEl.innerHTML = `
+                <div style="display:flex; align-items:center; gap:10px; margin-bottom:12px;">
+                    <img src="${d.userImg}" style="width:30px; height:30px; border-radius:50%; object-fit:cover;">
+                    <span style="font-size:0.85rem; font-weight:600; color:var(--accent);">${d.userName}</span>
+                </div>
+                <h3 style="margin: 0 0 8px 0; line-height:1.4;">${d.title}</h3>
+                <p style="font-size:0.9rem; color:var(--text-dim); line-height:1.6; margin-bottom:20px;">${d.content}</p>
+                
+                <div style="display:flex; justify-content:space-between; align-items:center; padding-bottom:15px; border-bottom:1px solid rgba(255,255,255,0.05);">
+                    <span onclick="like('${doc.id}')" style="cursor:pointer; font-size:0.9rem;">
+                        <i class="fas fa-heart" style="color:#ef4444; margin-right:5px;"></i> ${d.likes}
+                    </span>
+                    ${isOwner ? `<i class="fas fa-trash-alt" onclick="deletePost('${doc.id}')" style="cursor:pointer; opacity:0.4; font-size:0.8rem;"></i>` : ''}
+                </div>
+
+                <div style="margin-top:15px;">
+                    <div id="reply-list">${(d.replies || []).map(r => `
+                        <div class="reply-item">
+                            <b style="color:var(--accent); display:block; font-size:0.75rem; margin-bottom:2px;">${r.user}</b>
+                            ${r.text}
+                        </div>
+                    `).join('')}</div>
+                    ${replyInputHtml}
+                </div>
+            `;
+            box.appendChild(postEl);
+        });
+    });
+</script>
+</body>
+</html>
